@@ -46,14 +46,18 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
 
 因此：**所有移植都是「按老 View 架构重写」**，不能 cherry-pick，只参考 `mod/archive` 的实现思路。
 
-## 4. 已交付功能（6 项，已进入 updateLog 与 Release e-apk-39930787）
+## 4. 已交付功能（第一版 6 项已进入 updateLog 与 Release e-apk-39930787，第 7 项为 2026/12/06 补充）
 
 1. 添加本地书籍先选分组 —— `ui/book/import/local/ImportBookActivity.kt`
 2. 正文长按菜单编辑 —— `help/config/ContentSelectMenuConfig.kt`、`ui/book/read/config/ContentSelectMenuConfigDialog.kt`、`ui/book/read/TextActionMenu.kt`
 3. 添加文本选择辅助放大镜（200%）—— `ui/book/read/SelectionMagnifierTouchHandler.kt`、`page/ReadView.kt`
 4. 朗读定时（按秒/自定义、可暂停或停止、只对本次朗读生效）—— `service/BaseReadAloudService.kt`、`ui/book/read/config/ReadAloudDialog.kt`
-5. 阅读跳转历史 —— `model/ReadJumpRecord.kt`、`model/JumpHistoryStore.kt`、`model/ReadBook.kt`、`ui/book/info/BookInfoActivity.kt`、`ui/book/read/ReadBookActivity.kt`
+5. 阅读跳转历史 —— `model/ReadJumpRecord.kt`、`model/JumpHistoryStore.kt`、`model/JumpHistoryFile.kt`、`model/ReadBook.kt`、`ui/book/info/BookInfoActivity.kt`、`ui/book/read/ReadBookActivity.kt`
 6. 长按「浏览器」弹网页搜索窗口 —— `help/config/SelectionSearchEngineConfig.kt`、`ui/book/read/SelectionWebSearchDialog.kt`、`res/layout/dialog_selection_web_search.xml`
+7. 朗读与跳转记录配合（2026/12/06 补充）——
+   - 跳转记录按书持久化：`book_cache/<书>/jump_history.json`（`model/JumpHistoryFile.kt`），内存里 `ReadBook.jumpHistory` 只放当前书，进出书时从文件装载/写回，各书互不干扰
+   - 朗读中点「恢复阅读位置」→「退出」：立即 `ReadAloud.stop` 并删除本书记录与文件
+   - 朗读菜单「后台」：`ReadAloudDialog.CallBack.toBackstage()` → 阅读页 `keepJumpHistoryOnFinish`，直接 finish 回书架、不弹提示、不停止朗读，记录保留到下次打开本书再点「退出」
 
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 

@@ -121,8 +121,10 @@ object ReadBook : CoroutineScope by MainScope() {
         callBack?.upPageAnim()
         upWebBook(book)
         jumpHistory.clear()
+        // 本书缓存目录里保存的跳转记录（点「后台」回书架等场景留下的），按书各存一份
+        mergeJumpHistory(JumpHistoryFile.load(book))
         // 书籍详情目录里选章跳转前记录的位置，在阅读界面启动后并入
-        jumpHistory.addAll(JumpHistoryStore.takePending(book.bookUrl))
+        mergeJumpHistory(JumpHistoryStore.takePending(book.bookUrl))
         webBookProgress = null
         TextFile.clear()
         synchronized(this) {
@@ -134,6 +136,7 @@ object ReadBook : CoroutineScope by MainScope() {
 
     fun upData(book: Book) {
         releaseAndCancel()
+        val lastBookUrl = ReadBook.book?.bookUrl
         ReadBook.book = book
         chapterSize = appDb.bookChapterDao.getChapterCount(book.bookUrl)
         simulatedChapterSize = if (book.readSimulating()) {
@@ -157,10 +160,15 @@ object ReadBook : CoroutineScope by MainScope() {
         }
         callBack?.upMenuView()
         upWebBook(book)
+        if (lastBookUrl != book.bookUrl) {
+            // 换到另一本书时，只保留这本书自己的跳转记录，不去碰其他书的文件
+            jumpHistory.clear()
+            mergeJumpHistory(JumpHistoryFile.load(book))
+        }
         // 同一本书再次进入阅读时不会走 resetData，这里也要接上详情页目录暂存的位置
         val pending = JumpHistoryStore.takePending(book.bookUrl)
         if (pending.isNotEmpty()) {
-            jumpHistory.addAll(pending)
+            mergeJumpHistory(pending)
         }
         synchronized(this) {
             loadingChapters.clear()
@@ -262,7 +270,7 @@ object ReadBook : CoroutineScope by MainScope() {
         return true
     }
 
-    private fun addJumpRecord(record: ReadJumpRecord) {
+    private fun addJumpRecord(record: ReadJumpRecord, persist: Boolean = true) {
         val existing = jumpHistory.firstOrNull {
             it.bookUrl == record.bookUrl &&
                     it.chapterIndex == record.chapterIndex &&
@@ -280,12 +288,30 @@ object ReadBook : CoroutineScope by MainScope() {
                 record
             }
             jumpHistory.add(0, merged)
+            if (persist) persistJumpHistory()
             return
         }
         jumpHistory.add(0, record)
         while (jumpHistory.size > MAX_JUMP_HISTORY) {
             jumpHistory.removeAt(jumpHistory.lastIndex)
         }
+        if (persist) persistJumpHistory()
+    }
+
+    /** 把一批记录按“新记录在前”的顺序并入，列表本身是倒序排列的，所以从后往前加 */
+    private fun mergeJumpHistory(records: List<ReadJumpRecord>) {
+        if (records.isEmpty()) return
+        records.asReversed().forEach { addJumpRecord(it, persist = false) }
+        persistJumpHistory()
+    }
+
+    /** 把当前书的跳转记录写回本书缓存目录，供下次打开本书时恢复 */
+    private fun persistJumpHistory() {
+        val currentBook = book ?: return
+        JumpHistoryFile.save(
+            currentBook,
+            jumpHistory.filter { it.bookUrl == currentBook.bookUrl }
+        )
     }
 
     fun hasJumpHistory(): Boolean {
@@ -298,10 +324,16 @@ object ReadBook : CoroutineScope by MainScope() {
         return jumpHistory.filter { it.bookUrl == currentBook.bookUrl }
     }
 
-    /** 退出书架时清空全部跳转记录 */
+    /** 退出书架时销毁当前书的跳转记录（含缓存文件），其他书的记录不受影响 */
     fun clearJumpHistory() {
-        jumpHistory.clear()
-        JumpHistoryStore.clear()
+        val currentBook = book
+        if (currentBook == null) {
+            jumpHistory.clear()
+        } else {
+            jumpHistory.removeAll { it.bookUrl == currentBook.bookUrl }
+            JumpHistoryFile.delete(currentBook)
+        }
+        JumpHistoryStore.clear(currentBook?.bookUrl)
     }
 
     /** 恢复到选中的跳转记录 */

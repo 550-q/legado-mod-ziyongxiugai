@@ -38,8 +38,15 @@ object JumpHistoryStore {
         return mine
     }
 
-    fun clear() {
-        appCtx.putPrefString(KEY_PENDING_JUMP_HISTORY, null)
+    /**
+     * 清空暂存区。[bookUrl] 不为空时只清这本书的记录，避免影响其他书。
+     */
+    fun clear(bookUrl: String? = null) {
+        if (bookUrl.isNullOrBlank()) {
+            appCtx.putPrefString(KEY_PENDING_JUMP_HISTORY, null)
+            return
+        }
+        save(allPending().filterNot { it.bookUrl == bookUrl })
     }
 
     private fun allPending(): List<ReadJumpRecord> {

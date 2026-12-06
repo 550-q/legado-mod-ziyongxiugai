@@ -1418,11 +1418,20 @@ class ReadBookActivity : BaseReadBookActivity(),
         dialog = alert(R.string.read_jump_history_title) {
             setCustomView(content)
             neutralButton(R.string.exit) {
+                // 点「退出」立即停止本书正在进行的朗读，再销毁本书的跳转记录
+                stopReadAloudBeforeExit()
                 ReadBook.clearJumpHistory()
                 finish()
             }
             negativeButton(R.string.cancel)
         } as androidx.appcompat.app.AlertDialog
+    }
+
+    /** 退出「恢复阅读位置」提示时，停下正在朗读的本书 */
+    private fun stopReadAloudBeforeExit() {
+        if (BaseReadAloudService.isRun) {
+            ReadAloud.stop(this)
+        }
     }
 
     private fun createJumpHistoryRow(record: ReadJumpRecord, onClick: () -> Unit): android.view.View {
@@ -1921,8 +1930,21 @@ class ReadBookActivity : BaseReadBookActivity(),
     // 更换书籍等内部流程直接 finish，不弹跳转记录
     private var skipJumpHistoryPrompt = false
 
+    // 点朗读菜单「后台」回书架时，保留本书跳转记录
+    private var keepJumpHistoryOnFinish = false
+
     /** 跳外部应用前的阅读页快照，用于回来时还原页码 */
     private var externalLaunchPageSnapshot: ReadPageSnapshot? = null
+
+    /**
+     * 朗读菜单「后台」：不弹恢复阅读位置，保留本书跳转记录、继续朗读，直接回书架。
+     * 下次打开本书再返回到书架时，之前的跳转记录仍会弹出。
+     */
+    override fun toBackstage() {
+        keepJumpHistoryOnFinish = true
+        skipJumpHistoryPrompt = true
+        finish()
+    }
 
     override fun finish() {
         if (!skipJumpHistoryPrompt && !isFinishing && !isDestroyed && ReadBook.hasJumpHistory()) {
@@ -1930,8 +1952,12 @@ class ReadBookActivity : BaseReadBookActivity(),
             showJumpHistoryDialog()
             return
         }
-        // 退回书架就销毁本次阅读的跳转记录
-        ReadBook.clearJumpHistory()
+        val keepHistory = keepJumpHistoryOnFinish
+        keepJumpHistoryOnFinish = false
+        if (!keepHistory) {
+            // 退回书架就销毁当前书的跳转记录，其他书的记录保留
+            ReadBook.clearJumpHistory()
+        }
         val book = ReadBook.book ?: return super.finish()
         if (ReadBook.inBookshelf) {
             callBackBookEnd()
