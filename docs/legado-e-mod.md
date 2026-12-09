@@ -64,7 +64,9 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - 增量：`AppWebDav.downloadAllBookProgress()` 用一次 PROPFIND 清单 + `webDavProgressMtimeIndex`（pref 里文件名→lastModify）判断远端是否变化，只 GET 变化的书
    - 启动同步推迟 8 秒（`AppWebDav.startupSync()`），`App.onCreate` 不再直接全量拉取
    - 上传去重：`uploadedFingerprints` 记录本进程内最近一次成功的 `章节:位置`，进度没变不再 PUT
-   - 日志：批量同步失败不再逐条打堆栈，改为每轮一条汇总；新增文案 `webdav_sync_paused`
+   - 日志：批量同步失败不再逐条打堆栈，每轮输出一条「更新/跳过/失败 + 本轮请求数 + 窗口已用」，方便直接验证限流是否生效；新增文案 `webdav_sync_paused`
+   - 恢复入口：设置里重新保存 WebDav 配置会 `WebDavThrottle.reset()` 清空冷却与窗口计数
+   - 注意：进度增量依赖服务端返回 `getlastmodified`，取不到（lastModify<=0）时不写索引，避免永久跳过
 
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 

@@ -7,6 +7,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
+import io.legado.app.lib.webdav.WebDavThrottle
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.restart
 import io.legado.app.utils.toastOnUi
@@ -17,6 +18,8 @@ class ConfigViewModel(application: Application) : BaseViewModel(application) {
 
     fun upWebDavConfig() {
         execute {
+            //用户手动保存 WebDav 配置时清空限流冷却，方便改错密码或误触发后立即恢复
+            WebDavThrottle.reset()
             AppWebDav.upConfig()
         }
     }

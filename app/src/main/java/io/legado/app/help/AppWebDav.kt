@@ -404,6 +404,7 @@ object AppWebDav {
             remoteFiles[it.displayName] = it
         }
         val index = progressIndex()
+        val startRequestCount = WebDavThrottle.currentRequestCount()
         var downloaded = 0
         var skipped = 0
         var failed = 0
@@ -411,14 +412,14 @@ object AppWebDav {
         for (book in appDb.bookDao.all) {
             val progressFileName = getProgressFileName(book.name, book.author)
             val webDavFile = remoteFiles[progressFileName] ?: continue
-            if (index[progressFileName] == webDavFile.lastModify) {
+            if (webDavFile.lastModify > 0 && index[progressFileName] == webDavFile.lastModify) {
                 //远端文件和上次处理时一模一样，跳过
                 skipped++
                 continue
             }
             if (webDavFile.lastModify <= book.syncTime) {
                 //本地同步时间大于上传时间不用同步
-                index[progressFileName] = webDavFile.lastModify
+                if (webDavFile.lastModify > 0) index[progressFileName] = webDavFile.lastModify
                 skipped++
                 continue
             }
@@ -432,7 +433,7 @@ object AppWebDav {
                 }
                 continue
             }
-            index[progressFileName] = webDavFile.lastModify
+            if (webDavFile.lastModify > 0) index[progressFileName] = webDavFile.lastModify
             downloaded++
             if (bookProgress.durChapterIndex > book.durChapterIndex
                 || (bookProgress.durChapterIndex == book.durChapterIndex
@@ -447,12 +448,12 @@ object AppWebDav {
             }
         }
         saveProgressIndex()
-        if (downloaded > 0 || failed > 0) {
-            AppLog.put(
-                "阅读进度同步：更新 $downloaded 本，跳过 $skipped 本，失败 $failed 本" +
-                        if (interrupted) "，已触发限流冷却，本轮中止" else ""
-            )
-        }
+        val usedRequest = WebDavThrottle.currentRequestCount() - startRequestCount
+        AppLog.put(
+            "阅读进度同步：更新 $downloaded 本，跳过 $skipped 本，失败 $failed 本，" +
+                    "本轮请求 $usedRequest 次，30分钟窗口已用 ${WebDavThrottle.currentWindowCount()}" +
+                    if (interrupted) "，已触发限流冷却，本轮中止" else ""
+        )
     }
 
 }

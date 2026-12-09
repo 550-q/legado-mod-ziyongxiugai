@@ -44,6 +44,10 @@ object WebDavThrottle {
     private val mutex = Mutex()
     private var lastRequestAt = 0L
 
+    /** 进程内已发出的 WebDav 请求数，用来给同步轮次打诊断日志 */
+    @Volatile
+    private var requestCount = 0
+
     /**
      * 申请一次请求许可
      * @return false 表示冷却中或配额用尽，本次不要发请求
@@ -68,6 +72,7 @@ object WebDavThrottle {
             delay(waitTime)
         }
         lastRequestAt = System.currentTimeMillis()
+        requestCount++
         prefs.edit()
             .putLong(KEY_WINDOW_START, windowStart)
             .putInt(KEY_WINDOW_COUNT, windowCount + 1)
@@ -116,6 +121,17 @@ object WebDavThrottle {
         val remain = appCtx.defaultSharedPreferences.getLong(KEY_COOLDOWN_UNTIL, 0L) -
                 System.currentTimeMillis()
         return if (remain <= 0L) 0L else remain / 60000L + 1L
+    }
+
+    /** 进程内已发出的请求总数 */
+    fun currentRequestCount(): Int = requestCount
+
+    /** 当前 30 分钟窗口内已用掉的配额 */
+    fun currentWindowCount(): Int {
+        val prefs = appCtx.defaultSharedPreferences
+        val start = prefs.getLong(KEY_WINDOW_START, 0L)
+        if (start <= 0L || System.currentTimeMillis() - start >= WINDOW_MS) return 0
+        return prefs.getInt(KEY_WINDOW_COUNT, 0)
     }
 
     /** 用户手动重试 / 重新配置 WebDav 时清空限流状态 */
