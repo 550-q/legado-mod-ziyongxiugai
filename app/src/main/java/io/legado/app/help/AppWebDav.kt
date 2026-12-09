@@ -13,8 +13,10 @@ import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.Restore
 import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.WebDav
+import io.legado.app.lib.webdav.WebDavCooldownException
 import io.legado.app.lib.webdav.WebDavException
 import io.legado.app.lib.webdav.WebDavFile
+import io.legado.app.lib.webdav.WebDavThrottle
 import io.legado.app.model.remote.RemoteBookWebDav
 import io.legado.app.utils.AlphanumComparator
 import io.legado.app.utils.FileUtils
@@ -22,6 +24,7 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.UrlUtil
 import io.legado.app.utils.compress.ZipUtils
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isJson
@@ -29,6 +32,7 @@ import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.removePref
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import splitties.init.appCtx
@@ -239,6 +243,49 @@ object AppWebDav {
         }
     }
 
+    /* ---------------- 阅读进度同步：限流 / 增量 / 熔断 ---------------- */
+
+    private const val KEY_PROGRESS_MTIME_INDEX = "webDavProgressMtimeIndex"
+
+    /** 云端各进度文件的最后修改时间，用来判断远端有没有变化，避免每次启动都全量 GET */
+    private var progressMtimeIndex: HashMap<String, Long>? = null
+
+    /** 本进程内最近一次成功上传的进度指纹，进度没变过就不再重复上传 */
+    private val uploadedFingerprints = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun progressIndex(): HashMap<String, Long> {
+        progressMtimeIndex?.let { return it }
+        val map = kotlin.runCatching {
+            GSON.fromJsonObject<HashMap<String, Long>>(
+                appCtx.defaultSharedPreferences.getString(KEY_PROGRESS_MTIME_INDEX, null)
+            ).getOrNull()
+        }.getOrNull() ?: hashMapOf()
+        progressMtimeIndex = map
+        return map
+    }
+
+    private fun saveProgressIndex() {
+        val map = progressMtimeIndex ?: return
+        appCtx.defaultSharedPreferences.edit()
+            .putString(KEY_PROGRESS_MTIME_INDEX, GSON.toJson(map))
+            .apply()
+    }
+
+    private fun progressFingerprint(book: Book): String {
+        return "${book.durChapterIndex}:${book.durChapterPos}"
+    }
+
+    /**
+     * 启动后的进度同步
+     * 延后触发：冷启动时先让 WebDav 初始化、界面起来，也避开"刚被系统杀掉又被拉起"的瞬间
+     */
+    suspend fun startupSync(delayMillis: Long = 8_000) {
+        if (!AppConfig.syncBookProgress) return
+        delay(delayMillis)
+        if (!NetworkUtils.isAvailable()) return
+        downloadAllBookProgress()
+    }
+
     suspend fun uploadBookProgress(
         book: Book,
         toast: Boolean = false,
@@ -247,15 +294,31 @@ object AppWebDav {
         val authorization = authorization ?: return
         if (!AppConfig.syncBookProgress) return
         if (!NetworkUtils.isAvailable()) return
+        if (WebDavThrottle.isCooldown()) {
+            if (toast) appCtx.toastOnUi(R.string.webdav_sync_paused)
+            return
+        }
+        val fileName = getProgressFileName(book.name, book.author)
+        val fingerprint = progressFingerprint(book)
+        if (uploadedFingerprints[fileName] == fingerprint) {
+            //进度没变，不必重复上传（原来每次退出阅读页都会 PUT 一次）
+            onSuccess?.invoke()
+            return
+        }
         try {
             val bookProgress = BookProgress(book)
             val json = GSON.toJson(bookProgress)
             val url = getProgressUrl(book.name, book.author)
             WebDav(url, authorization).upload(json.toByteArray(), "application/json")
             book.syncTime = System.currentTimeMillis()
+            uploadedFingerprints[fileName] = fingerprint
             onSuccess?.invoke()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
+            if (e is WebDavCooldownException) {
+                if (toast) appCtx.toastOnUi(R.string.webdav_sync_paused)
+                return
+            }
             AppLog.put("上传进度失败\n${e.localizedMessage}", e, toast)
         }
     }
@@ -265,12 +328,21 @@ object AppWebDav {
             val authorization = authorization ?: return
             if (!AppConfig.syncBookProgress) return
             if (!NetworkUtils.isAvailable()) return
+            if (WebDavThrottle.isCooldown()) return
+            val fileName = getProgressFileName(bookProgress.name, bookProgress.author)
+            val fingerprint = "${bookProgress.durChapterIndex}:${bookProgress.durChapterPos}"
+            if (uploadedFingerprints[fileName] == fingerprint) {
+                onSuccess?.invoke()
+                return
+            }
             val json = GSON.toJson(bookProgress)
             val url = getProgressUrl(bookProgress.name, bookProgress.author)
             WebDav(url, authorization).upload(json.toByteArray(), "application/json")
+            uploadedFingerprints[fileName] = fingerprint
             onSuccess?.invoke()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
+            if (e is WebDavCooldownException) return
             AppLog.put("上传进度失败\n${e.localizedMessage}", e)
         }
     }
@@ -285,8 +357,9 @@ object AppWebDav {
 
     /**
      * 获取书籍进度
+     * @param quiet 批量同步时置 true，单本失败不再逐条写日志，由批量调用汇总
      */
-    suspend fun getBookProgress(book: Book): BookProgress? {
+    suspend fun getBookProgress(book: Book, quiet: Boolean = false): BookProgress? {
         val url = getProgressUrl(book.name, book.author)
         kotlin.runCatching {
             val authorization = authorization ?: return null
@@ -298,39 +371,87 @@ object AppWebDav {
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
-            AppLog.put("获取书籍进度失败\n${it.localizedMessage}", it)
+            if (!quiet && it !is WebDavCooldownException) {
+                AppLog.put("获取书籍进度失败\n${it.localizedMessage}", it)
+            }
         }
         return null
     }
 
+    /**
+     * 拉取所有书籍的云端进度
+     * 先用一次 PROPFIND 拿到目录清单，再按"远端改动时间"做增量：
+     * 只有远端文件变化过的书才会 GET，不会每次启动都把几十本书全拉一遍。
+     */
     suspend fun downloadAllBookProgress() {
         val authorization = authorization ?: return
         if (!NetworkUtils.isAvailable()) return
-        val bookProgressFiles = WebDav(bookProgressUrl, authorization).listFiles()
-        val map = hashMapOf<String, WebDavFile>()
-        bookProgressFiles.forEach {
-            map[it.displayName] = it
+        if (WebDavThrottle.isCooldown()) {
+            AppLog.put("WebDav 限流冷却中，本轮跳过同步（剩余约 ${WebDavThrottle.cooldownRemainMinutes()} 分钟）")
+            return
         }
-        appDb.bookDao.all.forEach { book ->
+        val bookProgressFiles = kotlin.runCatching {
+            WebDav(bookProgressUrl, authorization).listFiles()
+        }.getOrElse { e ->
+            currentCoroutineContext().ensureActive()
+            if (e !is WebDavCooldownException) {
+                AppLog.put("获取进度列表失败\n${e.localizedMessage}", e)
+            }
+            return
+        }
+        val remoteFiles = hashMapOf<String, WebDavFile>()
+        bookProgressFiles.forEach {
+            remoteFiles[it.displayName] = it
+        }
+        val index = progressIndex()
+        var downloaded = 0
+        var skipped = 0
+        var failed = 0
+        var interrupted = false
+        for (book in appDb.bookDao.all) {
             val progressFileName = getProgressFileName(book.name, book.author)
-            val webDavFile = map[progressFileName] ?: return@forEach
+            val webDavFile = remoteFiles[progressFileName] ?: continue
+            if (index[progressFileName] == webDavFile.lastModify) {
+                //远端文件和上次处理时一模一样，跳过
+                skipped++
+                continue
+            }
             if (webDavFile.lastModify <= book.syncTime) {
                 //本地同步时间大于上传时间不用同步
-                return@forEach
+                index[progressFileName] = webDavFile.lastModify
+                skipped++
+                continue
             }
-            getBookProgress(book)?.let { bookProgress ->
-                if (bookProgress.durChapterIndex > book.durChapterIndex
-                    || (bookProgress.durChapterIndex == book.durChapterIndex
-                            && bookProgress.durChapterPos > book.durChapterPos)
-                ) {
-                    book.durChapterIndex = bookProgress.durChapterIndex
-                    book.durChapterPos = bookProgress.durChapterPos
-                    book.durChapterTitle = bookProgress.durChapterTitle
-                    book.durChapterTime = bookProgress.durChapterTime
-                    book.syncTime = System.currentTimeMillis()
-                    appDb.bookDao.update(book)
+            val bookProgress = getBookProgress(book, quiet = true)
+            if (bookProgress == null) {
+                failed++
+                //已经触发熔断就没必要继续把后面的书挨个试一遍
+                if (WebDavThrottle.isCooldown()) {
+                    interrupted = true
+                    break
                 }
+                continue
             }
+            index[progressFileName] = webDavFile.lastModify
+            downloaded++
+            if (bookProgress.durChapterIndex > book.durChapterIndex
+                || (bookProgress.durChapterIndex == book.durChapterIndex
+                        && bookProgress.durChapterPos > book.durChapterPos)
+            ) {
+                book.durChapterIndex = bookProgress.durChapterIndex
+                book.durChapterPos = bookProgress.durChapterPos
+                book.durChapterTitle = bookProgress.durChapterTitle
+                book.durChapterTime = bookProgress.durChapterTime
+                book.syncTime = System.currentTimeMillis()
+                appDb.bookDao.update(book)
+            }
+        }
+        saveProgressIndex()
+        if (downloaded > 0 || failed > 0) {
+            AppLog.put(
+                "阅读进度同步：更新 $downloaded 本，跳过 $skipped 本，失败 $failed 本" +
+                        if (interrupted) "，已触发限流冷却，本轮中止" else ""
+            )
         }
     }
 

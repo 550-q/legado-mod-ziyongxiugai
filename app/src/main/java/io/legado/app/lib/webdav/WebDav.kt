@@ -159,7 +159,7 @@ open class WebDav(
             String.format(DIR, requestProps.toString() + "\n")
         }
         val url = httpUrl ?: return null
-        return webDavClient.newCallResponse {
+        return throttledCall {
             url(url)
             addHeader("Depth", depth.toString())
             // 添加RequestBody对象，可以只返回的属性。如果设为null，则会返回全部属性
@@ -244,7 +244,7 @@ open class WebDav(
     suspend fun exists(): Boolean {
         val url = httpUrl ?: return false
         return kotlin.runCatching {
-            return webDavClient.newCallResponse {
+            return throttledCall {
                 url(url)
                 addHeader("Depth", "0")
                 val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
@@ -260,7 +260,7 @@ open class WebDav(
      */
     suspend fun check(): Boolean {
         return kotlin.runCatching {
-            webDavClient.newCallResponse {
+            throttledCall {
                 url(url)
                 addHeader("Depth", "0")
                 val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
@@ -276,11 +276,12 @@ open class WebDav(
      * @return 是否创建成功
      */
     suspend fun makeAsDir(): Boolean {
+        if (WebDavThrottle.isCooldown()) return false
         val url = httpUrl ?: return false
         //防止报错
         return kotlin.runCatching {
             if (!exists()) {
-                webDavClient.newCallResponse {
+                throttledCall {
                     url(url)
                     method("MKCOL", null)
                 }.use {
@@ -337,7 +338,7 @@ open class WebDav(
                 // 务必注意RequestBody不要嵌套，不然上传时内容可能会被追加多余的文件信息
                 val fileBody = file.asRequestBody(contentType.toMediaType())
                 val url = httpUrl ?: throw WebDavException("url不能为空")
-                webDavClient.newCallResponse {
+                throttledCall {
                     url(url)
                     put(fileBody)
                 }.use {
@@ -358,7 +359,7 @@ open class WebDav(
             withContext(IO) {
                 val fileBody = byteArray.toRequestBody(contentType.toMediaType())
                 val url = httpUrl ?: throw NoStackTraceException("url不能为空")
-                webDavClient.newCallResponse {
+                throttledCall {
                     url(url)
                     put(fileBody)
                 }.use {
@@ -379,7 +380,7 @@ open class WebDav(
             withContext(IO) {
                 val fileBody = uri.toRequestBody(contentType.toMediaType())
                 val url = httpUrl ?: throw NoStackTraceException("url不能为空")
-                webDavClient.newCallResponse {
+                throttledCall {
                     url(url)
                     put(fileBody)
                 }.use {
@@ -396,7 +397,7 @@ open class WebDav(
     @Throws(WebDavException::class)
     suspend fun downloadInputStream(): InputStream {
         val url = httpUrl ?: throw WebDavException("WebDav下载出错\nurl为空")
-        val byteStream = webDavClient.newCallResponse {
+        val byteStream = throttledCall {
             url(url)
         }.apply {
             checkResult(this)
@@ -411,7 +412,7 @@ open class WebDav(
         val url = httpUrl ?: return false
         //防止报错
         return kotlin.runCatching {
-            webDavClient.newCallResponse {
+            throttledCall {
                 url(url)
                 method("DELETE", null)
             }.use {
@@ -421,6 +422,19 @@ open class WebDav(
             currentCoroutineContext().ensureActive()
             AppLog.put("WebDav删除失败\n${it.localizedMessage}", it)
         }.isSuccess
+    }
+
+    /**
+     * 所有 WebDav 请求统一从这里发出：限速、配额、5xx 熔断
+     * 被限流/熔断拦下时抛 WebDavCooldownException，上层整轮跳过，不再逐条重试
+     */
+    private suspend fun throttledCall(builder: okhttp3.Request.Builder.() -> Unit): Response {
+        if (!WebDavThrottle.acquire()) {
+            throw WebDavCooldownException("WebDav请求已暂停（频率限制冷却中）")
+        }
+        val response = webDavClient.newCallResponse(retry = 0, builder = builder)
+        WebDavThrottle.onResponse(response.code)
+        return response
     }
 
     /**

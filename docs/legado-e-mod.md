@@ -58,6 +58,13 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - 跳转记录按书持久化：`book_cache/<书>/jump_history.json`（`model/JumpHistoryFile.kt`），内存里 `ReadBook.jumpHistory` 只放当前书，进出书时从文件装载/写回，各书互不干扰
    - 朗读中点「恢复阅读位置」→「退出」：立即 `ReadAloud.stop` 并删除本书记录与文件
    - 朗读菜单「后台」：`ReadAloudDialog.CallBack.toBackstage()` → 阅读页 `keepJumpHistoryOnFinish`，直接 finish 回书架、不弹提示、不停止朗读，记录保留到下次打开本书再点「退出」
+8. WebDAV 阅读进度同步改造（2026/12/09 补充）——
+   - 请求节流：`lib/webdav/WebDavThrottle.kt`，所有 `WebDav` 请求经 `WebDav.throttledCall()` 发出，全局串行 + 120ms 最小间隔 + 30 分钟滑动窗口配额（300 次）
+   - 熔断：连续 2 次 5xx 或 429 → 冷却 20 分钟，冷却截止时间存 SharedPreferences，进程重启仍生效；冷却期内请求抛 `WebDavCooldownException`，上层整轮跳过
+   - 增量：`AppWebDav.downloadAllBookProgress()` 用一次 PROPFIND 清单 + `webDavProgressMtimeIndex`（pref 里文件名→lastModify）判断远端是否变化，只 GET 变化的书
+   - 启动同步推迟 8 秒（`AppWebDav.startupSync()`），`App.onCreate` 不再直接全量拉取
+   - 上传去重：`uploadedFingerprints` 记录本进程内最近一次成功的 `章节:位置`，进度没变不再 PUT
+   - 日志：批量同步失败不再逐条打堆栈，改为每轮一条汇总；新增文案 `webdav_sync_paused`
 
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 

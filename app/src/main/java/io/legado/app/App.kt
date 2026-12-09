@@ -119,9 +119,9 @@ class App : Application() {
             }
             //调整排序序号
             SourceHelp.adjustSortNumber()
-            //同步阅读记录
+            //同步阅读记录（延后触发，避免冷启动时把 WebDav 请求配额打满）
             if (AppConfig.syncBookProgress) {
-                AppWebDav.downloadAllBookProgress()
+                AppWebDav.startupSync()
             }
         }
     }
