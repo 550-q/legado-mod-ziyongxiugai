@@ -12,6 +12,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.Restore
 import io.legado.app.lib.webdav.Authorization
+import io.legado.app.lib.webdav.ObjectNotFoundException
 import io.legado.app.lib.webdav.WebDav
 import io.legado.app.lib.webdav.WebDavCooldownException
 import io.legado.app.lib.webdav.WebDavException
@@ -358,8 +359,13 @@ object AppWebDav {
     /**
      * 获取书籍进度
      * @param quiet 批量同步时置 true，单本失败不再逐条写日志，由批量调用汇总
+     * @param onNotFound 云端没有这本书的进度文件（404）时回调，便于调用方按「跳过」处理
      */
-    suspend fun getBookProgress(book: Book, quiet: Boolean = false): BookProgress? {
+    suspend fun getBookProgress(
+        book: Book,
+        quiet: Boolean = false,
+        onNotFound: (() -> Unit)? = null
+    ): BookProgress? {
         val url = getProgressUrl(book.name, book.author)
         kotlin.runCatching {
             val authorization = authorization ?: return null
@@ -371,7 +377,12 @@ object AppWebDav {
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
-            if (!quiet && it !is WebDavCooldownException) {
+            if (it is ObjectNotFoundException) {
+                onNotFound?.invoke()
+                if (onNotFound == null && !quiet) {
+                    AppLog.put("获取书籍进度失败\n${it.localizedMessage}", it)
+                }
+            } else if (!quiet && it !is WebDavCooldownException) {
                 AppLog.put("获取书籍进度失败\n${it.localizedMessage}", it)
             }
         }
@@ -423,8 +434,14 @@ object AppWebDav {
                 skipped++
                 continue
             }
-            val bookProgress = getBookProgress(book, quiet = true)
+            var progressNotExist = false
+            val bookProgress = getBookProgress(book, quiet = true) { progressNotExist = true }
             if (bookProgress == null) {
+                if (progressNotExist) {
+                    //云端没有这本书的进度文件（列表里的残留项），不算失败
+                    skipped++
+                    continue
+                }
                 failed++
                 //已经触发熔断就没必要继续把后面的书挨个试一遍
                 if (WebDavThrottle.isCooldown()) {

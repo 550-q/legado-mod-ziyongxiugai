@@ -66,6 +66,8 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - 上传去重：`uploadedFingerprints` 记录本进程内最近一次成功的 `章节:位置`，进度没变不再 PUT
    - 日志：批量同步失败不再逐条打堆栈，每轮输出一条「更新/跳过/失败 + 本轮请求数 + 窗口已用」，方便直接验证限流是否生效；新增文案 `webdav_sync_paused`
    - 恢复入口：设置里重新保存 WebDav 配置会 `WebDavThrottle.reset()` 清空冷却与窗口计数
+   - 冷却期提示：`WebDav.upload()` 的 `onFailure` 不再把 `WebDavCooldownException` 包成 `WebDavException`，否则 `AppWebDav` 的冷却分支接不到、只能弹「上传失败」
+   - 404 语义：`checkResult()` 对 404 抛 `ObjectNotFoundException`；批量拉取时 `getBookProgress(onNotFound)` 回调标记，算「跳过」而不是「失败」
    - 注意：进度增量依赖服务端返回 `getlastmodified`，取不到（lastModify<=0）时不写索引，避免永久跳过
 
 9. 全文搜索跳转崩溃修复（2026/12/11 补充）——

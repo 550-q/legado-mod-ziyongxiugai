@@ -347,6 +347,8 @@ open class WebDav(
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
+            //冷却期不是上传失败，原样抛给上层按「已暂停同步」提示
+            if (it is WebDavCooldownException) throw it
             AppLog.put("WebDav上传失败\n${it.localizedMessage}", it)
             throw WebDavException("WebDav上传失败\n${it.localizedMessage}")
         }
@@ -368,6 +370,8 @@ open class WebDav(
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
+            //冷却期不是上传失败，原样抛给上层按「已暂停同步」提示
+            if (it is WebDavCooldownException) throw it
             AppLog.put("WebDav上传失败\n${it.localizedMessage}", it)
             throw WebDavException("WebDav上传失败\n${it.localizedMessage}")
         }
@@ -389,6 +393,8 @@ open class WebDav(
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
+            //冷却期不是上传失败，原样抛给上层按「已暂停同步」提示
+            if (it is WebDavCooldownException) throw it
             AppLog.put("WebDav上传失败\n${it.localizedMessage}", it)
             throw WebDavException("WebDav上传失败\n${it.localizedMessage}")
         }
@@ -451,6 +457,13 @@ open class WebDav(
                 if (headers.isNotEmpty() && !supportBasicAuth) {
                     AppLog.put("服务器不支持BasicAuth认证")
                 }
+            }
+
+            if (response.code == 404) {
+                //文件/目录不存在单独抛，调用方可以区分「云端没有」和真正的失败
+                throw ObjectNotFoundException(
+                    "${url}\n404:${response.message.ifBlank { "Not Found" }}"
+                )
             }
 
             if (response.message.isNotBlank() || body.isBlank()) {
