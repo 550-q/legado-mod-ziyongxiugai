@@ -290,6 +290,8 @@ open class WebDav(
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()
+            //冷却/限流拦截不是建目录失败，不记日志，避免冷启动刷屏
+            if (it is WebDavCooldownException) return@onFailure
             AppLog.put("WebDav创建目录失败\n${it.localizedMessage}", it)
         }.isSuccess
     }

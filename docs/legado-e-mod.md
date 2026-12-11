@@ -68,6 +68,7 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - 恢复入口：设置里重新保存 WebDav 配置会 `WebDavThrottle.reset()` 清空冷却与窗口计数
    - 冷却期提示：`WebDav.upload()` 的 `onFailure` 不再把 `WebDavCooldownException` 包成 `WebDavException`，否则 `AppWebDav` 的冷却分支接不到、只能弹「上传失败」
    - 404 语义：`checkResult()` 对 404 抛 `ObjectNotFoundException`；批量拉取时 `getBookProgress(onNotFound)` 回调标记，算「跳过」而不是「失败」
+   - 建目录日志：`makeAsDir()` 冷却期内入口直接返回 false，不记日志；冷却在请求途中被触发时（如旧冷却刚过期又吃到 503），`onFailure` 里对 `WebDavCooldownException` 直接 return，避免冷启动一次刷 5 条「创建目录失败」
    - 注意：进度增量依赖服务端返回 `getlastmodified`，取不到（lastModify<=0）时不写索引，避免永久跳过
 
 9. 全文搜索跳转崩溃修复（2026/12/11 补充）——
