@@ -857,6 +857,12 @@
     <string name="crash_log">崩溃日志</string>
     <string name="use_zh_layout">使用自定义中文分行</string>
     <string name="image_style">图片样式</string>
+    <string name="cache_book_images">缓存本书图片</string>
+    <string name="cache_book_images_message">逐章加载本书正文里的图片并保存到本地缓存。导出 EPUB 时只会打包已缓存的图片，图片多的书必须缓存后才能导出完整。图片较多需要几分钟，过程中可以随时取消。</string>
+    <string name="cache_book_images_progress">正在缓存图片：第 %1$d/%2$d 章 · 新增 %3$d 张 · 已有 %4$d 张 · 失败 %5$d 张</string>
+    <string name="cache_book_images_result">图片缓存完成：新增 %1$d 张，已有 %2$d 张，失败 %3$d 张</string>
+    <string name="cache_book_images_cancelled">已取消缓存图片</string>
+    <string name="cache_book_images_no_content">%1$d 章没有本地正文，已跳过</string>
     <string name="system_tts">系统 TTS</string>
     <string name="export_type">导出格式</string>
     <string name="checkAuthor">校验作者</string>

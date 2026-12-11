@@ -843,6 +843,12 @@
     <string name="crash_log">崩潰日誌</string>
     <string name="use_zh_layout">使用自訂中文分行</string>
     <string name="image_style">圖片樣式</string>
+    <string name="cache_book_images">快取本書圖片</string>
+    <string name="cache_book_images_message">逐章載入本書正文內的圖片並儲存到本機快取。匯出 EPUB 時只會打包已快取的圖片，圖片多的書必須快取後才能匯出完整。圖片較多需要幾分鐘，過程中可隨時取消。</string>
+    <string name="cache_book_images_progress">正在快取圖片：第 %1$d/%2$d 章 · 新增 %3$d 張 · 已有 %4$d 張 · 失敗 %5$d 張</string>
+    <string name="cache_book_images_result">圖片快取完成：新增 %1$d 張，已有 %2$d 張，失敗 %3$d 張</string>
+    <string name="cache_book_images_cancelled">已取消快取圖片</string>
+    <string name="cache_book_images_no_content">%1$d 章沒有本機正文，已略過</string>
     <string name="system_tts">系統TTS</string>
     <string name="export_type">導出格式</string>
     <string name="checkAuthor">校驗作者</string>

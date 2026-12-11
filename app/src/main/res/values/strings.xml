@@ -860,6 +860,12 @@
     <string name="crash_log">Crash log</string>
     <string name="use_zh_layout">Custom Chinese line feed</string>
     <string name="image_style">Style of Images</string>
+    <string name="cache_book_images">Cache all images</string>
+    <string name="cache_book_images_message">Load every image in this book\'s chapters and save it to the local cache. EPUB export only packs cached images, so this is required for books with many pictures. It may take a few minutes and can be cancelled at any time.</string>
+    <string name="cache_book_images_progress">Chapter %1$d/%2$d · new %3$d · cached %4$d · failed %5$d</string>
+    <string name="cache_book_images_result">Images cached: %1$d new, %2$d already cached, %3$d failed</string>
+    <string name="cache_book_images_cancelled">Image caching cancelled</string>
+    <string name="cache_book_images_no_content">%1$d chapter(s) without local content were skipped</string>
     <string name="system_tts">System tts</string>
     <string name="export_type">Exported file format</string>
     <string name="checkAuthor">Check by author</string>

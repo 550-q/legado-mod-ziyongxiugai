@@ -38,6 +38,7 @@ import io.legado.app.help.AppWebDav
 import io.legado.app.help.IntentData
 import io.legado.app.help.TTS
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookImageCache
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isEpub
@@ -54,6 +55,7 @@ import io.legado.app.help.source.getSourceType
 import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
+import io.legado.app.lib.dialogs.progressDialog
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryTextColor
@@ -138,6 +140,7 @@ import io.legado.app.utils.sysScreenOffTime
 import io.legado.app.utils.throttle
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.visible
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.Job
@@ -250,6 +253,8 @@ class ReadBookActivity : BaseReadBookActivity(),
     private var loadStates: Boolean = false
     /** 等待章节排版完成后定位搜索内容的轮询任务 */
     private var searchJumpJob: Job? = null
+    /** 一键缓存本书图片的任务 */
+    private var imageCacheJob: Job? = null
     override val pageFactory get() = binding.readView.pageFactory
     override val pageDelegate get() = binding.readView.pageDelegate
     override val headerHeight: Int get() = binding.readView.curPage.headerHeight
@@ -659,6 +664,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                 }
             }
 
+            R.id.menu_cache_book_images -> cacheAllBookImages()
+
             R.id.menu_get_progress -> ReadBook.book?.let {
                 viewModel.syncBookProgress(it) { progress ->
                     sureSyncProgress(progress)
@@ -696,6 +703,104 @@ class ReadBookActivity : BaseReadBookActivity(),
         ReadBook.clearTextChapter()
         binding.readView.upContent()
         viewModel.refreshContentAll(book)
+    }
+
+    /**
+     * 一键缓存本书所有章节的图片，供导出 EPUB 时打包
+     */
+    private fun cacheAllBookImages() {
+        val book = ReadBook.book ?: return
+        if (imageCacheJob?.isActive == true) return
+        alert(
+            titleResource = R.string.cache_book_images,
+            messageResource = R.string.cache_book_images_message
+        ) {
+            positiveButton(R.string.ok) {
+                startCacheAllBookImages(book)
+            }
+            negativeButton(R.string.cancel)
+        }
+    }
+
+    private fun startCacheAllBookImages(book: Book) {
+        if (imageCacheJob?.isActive == true) return
+        var jobFinished = false
+        val progressTip = getString(
+            R.string.cache_book_images_progress, 0, 0, 0, 0, 0
+        )
+        val dialog = progressDialog(
+            title = getString(R.string.cache_book_images),
+            message = progressTip
+        ) {
+            isIndeterminate = false
+            max = 100
+            setProgress(0)
+            setCanceledOnTouchOutside(false)
+            setButton(AlertDialog.BUTTON_NEGATIVE, getString(R.string.cancel)) { d, _ ->
+                d.dismiss()
+            }
+        }
+        dialog.setOnDismissListener {
+            if (!jobFinished) {
+                imageCacheJob?.cancel()
+            }
+        }
+        imageCacheJob = lifecycleScope.launch {
+            var result: BookImageCache.Progress? = null
+            try {
+                result = BookImageCache.cacheAllImages(book) { progress ->
+                    runOnUiThread {
+                        if (!dialog.isShowing) return@runOnUiThread
+                        dialog.max = progress.chapterCount.coerceAtLeast(1)
+                        dialog.progress = progress.chapterDone
+                        dialog.setMessage(
+                            getString(
+                                R.string.cache_book_images_progress,
+                                progress.chapterDone,
+                                progress.chapterCount,
+                                progress.cached,
+                                progress.existed,
+                                progress.failed
+                            )
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                jobFinished = true
+                if (!isFinishing && !isDestroyed) {
+                    dialog.dismiss()
+                    toastOnUi(R.string.cache_book_images_cancelled)
+                }
+                return@launch
+            } catch (e: Exception) {
+                jobFinished = true
+                if (!isFinishing && !isDestroyed) {
+                    dialog.dismiss()
+                    AppLog.put("缓存本书图片出错 ${book.name}\n${e.localizedMessage}", e)
+                    toastOnUi("缓存图片出错：${e.localizedMessage}")
+                }
+                return@launch
+            }
+            jobFinished = true
+            if (isFinishing || isDestroyed) return@launch
+            dialog.dismiss()
+            result?.let {
+                var message = getString(
+                    R.string.cache_book_images_result,
+                    it.cached,
+                    it.existed,
+                    it.failed
+                )
+                if (it.noContentChapter > 0) {
+                    message += "\n" + getString(
+                        R.string.cache_book_images_no_content,
+                        it.noContentChapter
+                    )
+                }
+                toastOnUi(message)
+                AppLog.put("缓存本书图片完成 ${book.name}：$message")
+            }
+        }
     }
 
     override fun onMenuItemClick(item: MenuItem): Boolean {

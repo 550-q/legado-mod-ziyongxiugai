@@ -76,6 +76,14 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - `SearchMenu` 四个翻页按钮合并到 `jumpToSearchResult(step)`，列表为空直接 return；`updateSearchResultIndex` 也补了空列表保护（原来空列表会算出 -1）
    - 崩溃报告里的版本是 `3.26.112814 / 39930787`（第一版 11/28 包）、包名 `io.legado.app.releaseX`，和 WebDAV 两次提交（12/09）无关
 
+10. 一键缓存本书图片（2026/12/11 新增）——
+   - 入口：阅读页右上角更多选项 →「缓存本书图片」，紧跟「图片样式」下方（`res/menu/book_read.xml` 的 `menu_cache_book_images`）
+   - 用途：导出 EPUB 时 `ExportBookService.fixPic()` 只打包 `BookHelp.getImage(book, src)` 已存在的缓存文件，以前必须逐章打开让阅读页按需缓存；现在一次跑完
+   - 实现：`help/book/BookImageCache.kt`。按章 `BookHelp.getContent()` 取正文 → `ContentProcessor.getContent()` 做和阅读页/导出一样的替换处理 → `BookHelp.flowImages()` 提取 img 地址（相对地址按 `chapter.url` 转绝对，和导出 `fixPic` 一致）→ `ImageProvider.cacheImage()` 落盘到 `book_cache/<书>/images`，epub/pdf/mobi 从本地包内取图，网络图走 `BookHelp.saveImage`
+   - 并发 3，图片地址全局去重，已存在的文件直接跳过计数；正文取不到（在线书没缓存正文）的章节跳过并在结果里提示
+   - UI：`cacheAllBookImages()` 先确认弹窗 → `progressDialog` 横向进度（按章节数）+ 取消按钮；取消/离开阅读页会停止，已缓存的图片保留，再次执行只补漏
+   - 结果 toast「新增 x 张，已有 y 张，失败 z 张」，同时写一条 AppLog
+
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 
 ## 5. 硬性约定（沿用）
