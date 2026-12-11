@@ -114,6 +114,10 @@ class SearchMenu @JvmOverloads constructor(
     }
 
     fun updateSearchResultIndex(updateIndex: Int) {
+        if (searchResultList.isEmpty()) {
+            currentSearchResultIndex = 0
+            return
+        }
         lastSearchResultIndex = currentSearchResultIndex
         currentSearchResultIndex = when {
             updateIndex < 0 -> 0
@@ -147,35 +151,30 @@ class SearchMenu @JvmOverloads constructor(
         }
 
         fabLeft.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex - 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
+            jumpToSearchResult(-1)
         }
 
         ivSearchContentUp.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex - 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
+            jumpToSearchResult(-1)
         }
 
         ivSearchContentDown.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex + 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
+            jumpToSearchResult(1)
         }
 
         fabRight.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex + 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
+            jumpToSearchResult(1)
+        }
+    }
+
+    /**
+     * 切换到上一条/下一条搜索结果，列表为空时不做任何跳转
+     */
+    private fun jumpToSearchResult(step: Int) {
+        if (searchResultList.isEmpty()) return
+        updateSearchResultIndex(currentSearchResultIndex + step)
+        searchResultList.getOrNull(currentSearchResultIndex)?.let {
+            callBack.navigateToSearch(it, currentSearchResultIndex)
         }
     }
 

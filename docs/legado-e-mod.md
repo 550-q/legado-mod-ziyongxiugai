@@ -68,10 +68,17 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - 恢复入口：设置里重新保存 WebDav 配置会 `WebDavThrottle.reset()` 清空冷却与窗口计数
    - 注意：进度增量依赖服务端返回 `getlastmodified`，取不到（lastModify<=0）时不写索引，避免永久跳过
 
+9. 全文搜索跳转崩溃修复（2026/12/11 补充）——
+   - 现象：本地 txt 含图片链接的书，搜索后逐条点开搜索结果加载图片时闪退回书架；崩溃栈 `IndexOutOfBoundsException: Index 0 out of bounds for length 0`，`ArrayList.get` ← `ReadBookActivity.k0`（jumpToPosition，R8 把 searchResultPositions 内联进来）
+   - 根因：正文图片加载会触发整章重新排版，`ReadBook.curTextChapter` 已换成新的 `TextChapter` 但 `pages`（ArrayList）还是空的，此时 `ReadBookViewModel.searchResultPositions` 里 `pages[pageIndex]` 直接下标越界；旧版其余路径靠 `pages.isEmpty()` 兜底，只有全文搜索定位没有
+   - 修复：`searchResultPositions` 返回类型改为 `Array<Int>?`，`pages` 为空、页面 `lines` 为空、搜索词在正文里定位不到（`index < 0`）都返回 null；`jumpToPosition` 对 null 只打日志不跳转
+   - `jumpToPosition` 遇到 `pages` 为空时走 `waitLayoutThenJumpToSearch()`：主线程每 50ms 轮询一次，最多 5 秒，等当前章节产出页面后再定位，章节被切走（`chapter.index != searchResult.chapterIndex`）就放弃
+   - `SearchMenu` 四个翻页按钮合并到 `jumpToSearchResult(step)`，列表为空直接 return；`updateSearchResultIndex` 也补了空列表保护（原来空列表会算出 -1）
+   - 崩溃报告里的版本是 `3.26.112814 / 39930787`（第一版 11/28 包）、包名 `io.legado.app.releaseX`，和 WebDAV 两次提交（12/09）无关
+
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 
 ## 5. 硬性约定（沿用）
-
 1. `app/src/main/assets/updateLog.md` 只在顶部追加新条目，不覆盖
 2. 新增文案四语言包同步
 3. `layout/` 与 `layout-land/` 有同名布局时两边一起改
@@ -87,3 +94,4 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
 - 阅读页重新分页会被状态栏显隐触发：用 `ContentTextView.suspendFormat` 在 onPause 挂起、onWindowFocusChanged(true) 先补排版再恢复，并在 onDraw 里对空 `visibleRect` 兜底 return，否则会 `IllegalStateException: visibleRect 为空`
 - 长按菜单定位要用窗口坐标 + 真实宽高校正，否则压住选中文字
 - BottomSheet 首次弹出只有一条高度：给根布局显式 90% 高度 + `post { behavior.setState(EXPANDED) }`
+- `ReadBook.curTextChapter` 已存在不代表排版完成：图片加载/重新分页期间 `pages` 是空 `ArrayList`，任何 `pages[0]`、`pages[pageIndex]`、`lines[0]` 直接下标都会抛 `IndexOutOfBoundsException`，新增用到章节页面的代码必须先判 `pages.isEmpty()`

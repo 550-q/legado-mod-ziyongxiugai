@@ -248,6 +248,8 @@ class ReadBookActivity : BaseReadBookActivity(),
     private val timeBatteryReceiver = TimeBatteryReceiver()
     private var screenTimeOut: Long = 0
     private var loadStates: Boolean = false
+    /** 等待章节排版完成后定位搜索内容的轮询任务 */
+    private var searchJumpJob: Job? = null
     override val pageFactory get() = binding.readView.pageFactory
     override val pageDelegate get() = binding.readView.pageDelegate
     override val headerHeight: Int get() = binding.readView.curPage.headerHeight
@@ -1856,8 +1858,18 @@ class ReadBookActivity : BaseReadBookActivity(),
     private fun jumpToPosition(searchResult: SearchResult) {
         val curTextChapter = ReadBook.curTextChapter ?: return
         binding.searchMenu.updateSearchInfo()
+        // 图片加载会触发整章重新排版，此时新章节还没有产出页面
+        if (curTextChapter.pages.isEmpty()) {
+            AppLog.put("搜索跳转：章节「${curTextChapter.title}」尚未排版完成，等待后重新定位")
+            waitLayoutThenJumpToSearch(searchResult)
+            return
+        }
         val searchResultPositions =
             viewModel.searchResultPositions(curTextChapter, searchResult)
+        if (searchResultPositions == null) {
+            AppLog.put("搜索跳转：章节「${curTextChapter.title}」未找到可定位的位置")
+            return
+        }
         val (pageIndex, lineIndex, charIndex, addLine, charIndex2) = searchResultPositions
         ReadBook.skipToPage(pageIndex) {
             isSelectingSearchResult = true
@@ -1877,6 +1889,31 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
             binding.readView.isTextSelected = true
             isSelectingSearchResult = false
+        }
+    }
+
+    /**
+     * 章节还没排版出页面时先等待，排版完成后再定位搜索内容，最多等 5 秒
+     */
+    private fun waitLayoutThenJumpToSearch(searchResult: SearchResult) {
+        searchJumpJob?.cancel()
+        searchJumpJob = lifecycleScope.launch {
+            val targetIndex = searchResult.chapterIndex
+            var waited = 0L
+            while (waited < 5_000L) {
+                val chapter = ReadBook.curTextChapter ?: return@launch
+                if (chapter.chapter.index != targetIndex) return@launch
+                if (chapter.pages.isNotEmpty()) break
+                delay(50)
+                waited += 50
+            }
+            val chapter = ReadBook.curTextChapter ?: return@launch
+            if (chapter.chapter.index != targetIndex) return@launch
+            if (chapter.pages.isEmpty()) {
+                AppLog.put("搜索跳转：等待章节「${chapter.title}」排版超时，已放弃定位")
+                return@launch
+            }
+            jumpToPosition(searchResult)
         }
     }
 

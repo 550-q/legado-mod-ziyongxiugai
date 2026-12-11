@@ -438,9 +438,11 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
     fun searchResultPositions(
         textChapter: TextChapter,
         searchResult: SearchResult
-    ): Array<Int> {
+    ): Array<Int>? {
         // calculate search result's pageIndex
         val pages = textChapter.pages
+        // 章节排版还没产出任何页（例如图片加载触发的重新排版过程中），下面 pages[0] 会抛越界
+        if (pages.isEmpty()) return null
         val content = textChapter.getContent()
         var queryLength = searchContentQuery.length
 
@@ -460,6 +462,8 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
             }
         }
         val contentPosition = index
+        // 搜索词在正文里找不到（正文被替换、搜索结果已过期）时没有可定位的位置
+        if (contentPosition < 0) return null
         var pageIndex = 0
         var length = pages[pageIndex].text.length
         while (length < contentPosition && pageIndex + 1 < pages.size) {
@@ -470,6 +474,8 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         // calculate search result's lineIndex
         val currentPage = pages[pageIndex]
         val curTextLines = currentPage.lines
+        // 页面没有任何文本行（纯图片页等）时同样无法定位
+        if (curTextLines.isEmpty()) return null
         var lineIndex = 0
         var curLine = curTextLines[lineIndex]
         length = length - currentPage.text.length + curLine.text.length
