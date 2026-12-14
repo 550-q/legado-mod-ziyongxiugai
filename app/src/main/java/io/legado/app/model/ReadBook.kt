@@ -192,9 +192,7 @@ object ReadBook : CoroutineScope by MainScope() {
                         imageStyle = Book.imgStyleFull
                     }
                     book.setImageStyle(imageStyle)
-                    if (imageStyle.equals(Book.imgStyleSingle, true)) {
-                        book.setPageAnim(0)
-                    }
+                    // 不再因为图片样式是 SINGLE 就改写翻页动画，保留用户自己的翻页效果
                 }
             } ?: let {
                 bookSource = null

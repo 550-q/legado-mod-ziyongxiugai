@@ -655,11 +655,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                     imgStyles
                 ) { _, index ->
                     val imageStyle = imgStyles[index]
+                    // 只改图片样式，不动翻页动画：用户自己选的翻页效果保持不变
                     ReadBook.book?.setImageStyle(imageStyle)
-                    if (imageStyle == Book.imgStyleSingle) {
-                        ReadBook.book?.setPageAnim(0)  // 切换图片样式single后，自动切换为覆盖
-                        binding.readView.upPageAnim()
-                    }
                     ReadBook.loadContent(false)
                 }
             }

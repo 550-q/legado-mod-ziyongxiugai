@@ -87,6 +87,13 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - UI：`cacheAllBookImages()` 先确认弹窗 → `progressDialog` 横向进度（按章节数）+ 取消按钮；取消/离开阅读页会停止，已缓存的图片保留，再次执行只补漏
    - 结果 toast「新增 x 张，已有 y 张，失败 z 张」，同时写一条 AppLog
 
+11. 图片样式不再改写翻页动画（2026/12/14 修复）——
+   - 现象：阅读页「图片样式」选到 `SINGLE`（单图）后，本书翻页动画被强制改成「覆盖」(PageAnim.coverPageAnim=0)，再切回其它图片样式也不会恢复
+   - 根因：上游两处在设置图片样式时顺手 `book.setPageAnim(0)`：`ReadBookActivity` 的 `menu_image_style` 选项回调、`ReadBook.upWebBook()` 首次打开从书源规则继承 `imageStyle=SINGLE` 时
+   - 修复：两处都删掉对 `pageAnim` 的改写（连同 `binding.readView.upPageAnim()`），图片样式只影响排版；翻页动画完全由用户自己的设置决定
+   - 排版层无依赖：`TextChapterLayout` 只在 `FULL` 分支里判断 `pageAnim != scrollPageAnim`，`SINGLE` 分支不依赖具体动画，滚动/覆盖/滑动/仿真都能正常翻页
+   - 注意：已经被旧版本写成 0 的书（`config.pageAnim=0`）不会自动还原，需要用户手动再选一次翻页动画
+
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 
 ## 5. 硬性约定（沿用）
