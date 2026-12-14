@@ -94,6 +94,12 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - 排版层无依赖：`TextChapterLayout` 只在 `FULL` 分支里判断 `pageAnim != scrollPageAnim`，`SINGLE` 分支不依赖具体动画，滚动/覆盖/滑动/仿真都能正常翻页
    - 注意：已经被旧版本写成 0 的书（`config.pageAnim=0`）不会自动还原，需要用户手动再选一次翻页动画
 
+12. 单图样式不再让标题固定独占一页（2026/12/14 优化）——
+   - 上游行为：`SINGLE` 下标题排版完无条件 `prepareNextPageIfNeed()`，每章都会先来一页只有标题的扉页（标题水平居中、竖直居中）
+   - 新行为：`TextChapterLayout.getTextChapter()` 先判断正文第一段是否「以图片开头」（`isFirstContentImage()`，支持 `<img>` 与 `<usehtml>` 块、`[newpage]`），只有紧跟图片时才保留标题独占一页（仍居中，图片仍单独成页）；后面是文字则标题按「标题位置」设置排在页首，正文接着排
+   - `setTypeText()` 新增 `titleOwnPage` 参数：竖直居中与水平居中（原 `imageStyle == SINGLE` 条件）改为只看这个参数，标题隐藏（`titleMode=2`）或分卷名分支不变
+   - 结果：图多章节仍旧 标题页 → 图1 → 图2…；普通文字章节不再多出标题页
+
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 
 ## 5. 硬性约定（沿用）

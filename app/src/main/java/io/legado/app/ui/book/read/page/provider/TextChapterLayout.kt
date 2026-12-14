@@ -218,6 +218,11 @@ class TextChapterLayout(
         val contents = bookContent.textList
         val imageStyle = book.getImageStyle()
         val isSingleImageStyle = imageStyle.equals(Book.imgStyleSingle, true)
+        // 单图模式下，只有标题后面紧跟图片时标题才单独占一页；
+        // 后面是文字时标题和正文同页，避免每章白白多出一页
+        val singleTitleOwnPage = isSingleImageStyle
+            && contents.isNotEmpty()
+            && isFirstContentImage(contents)
 
         if (titleMode != 2 || bookChapter.isVolume || contents.isEmpty()) {
             var firstLine = true
@@ -308,15 +313,16 @@ class TextChapterLayout(
                     clickList = clickList,
                     isTitle = true,
                     emptyContent = contents.isEmpty(),
-                    isVolumeTitle = bookChapter.isVolume
+                    isVolumeTitle = bookChapter.isVolume,
+                    titleOwnPage = singleTitleOwnPage
                 )
                 pendingTextPage.lines.last().isParagraphEnd = true
                 stringBuilder.append("\n")
             }
             durY += titleBottomSpacing
 
-            // 如果是单图模式且当前页有内容，强制分页
-            if (isSingleImageStyle && pendingTextPage.lines.isNotEmpty() && contents.isNotEmpty()) {
+            // 单图模式下，标题后面紧跟图片时才把标题单独留在一页
+            if (singleTitleOwnPage && pendingTextPage.lines.isNotEmpty()) {
                 prepareNextPageIfNeed()
             }
         }
@@ -892,6 +898,23 @@ class TextChapterLayout(
         return null
     }
 
+    /**
+     * 单图模式：判断正文第一段是不是以图片开头
+     * 只有标题后面紧跟图片时才让标题单独占一页，后面是文字则和正文同页
+     */
+    private fun isFirstContentImage(contents: List<String>): Boolean {
+        val first = contents.firstOrNull { it.isNotBlank() } ?: return false
+        val text = first.trim()
+        if (adaptSpecialStyle && text == "[newpage]") return true
+        val imgIndex = text.indexOf("<img")
+        if (imgIndex < 0) return false
+        val head = if (text.startsWith("<usehtml>")) {
+            text.substring(9, imgIndex)
+        } else {
+            text.substring(0, imgIndex)
+        }
+        return head.isBlank()
+    }
 
     /**
      * 排版文字
@@ -908,6 +931,7 @@ class TextChapterLayout(
         isFirstLine: Boolean = true,
         emptyContent: Boolean = false,
         isVolumeTitle: Boolean = false,
+        titleOwnPage: Boolean = false,
         srcList: LinkedList<String>? = null,
         clickList: LinkedList<String?>?
     ) {
@@ -943,8 +967,9 @@ class TextChapterLayout(
             }
 
             isTitle && textPages.isEmpty() && pendingTextPage.lines.isEmpty() -> {
-                when (imageStyle?.uppercase()) {
-                    Book.imgStyleSingle -> {
+                when {
+                    //标题单独一页时（单图模式且正文第一段是图片）才竖直居中
+                    titleOwnPage -> {
                         val ty = (visibleHeight - layout.lineCount * textHeight) / 2
                         if (ty > titleTopSpacing) ty else titleTopSpacing.toFloat()
                     }
@@ -977,8 +1002,7 @@ class TextChapterLayout(
                     //标题x轴居中
                     val startX = if (
                         isTitle &&
-                        (isMiddleTitle || emptyContent || isVolumeTitle
-                                || imageStyle?.uppercase() == Book.imgStyleSingle)
+                        (isMiddleTitle || emptyContent || isVolumeTitle || titleOwnPage)
                     ) {
                         (visibleWidth - desiredWidth) / 2
                     } else {
@@ -992,8 +1016,7 @@ class TextChapterLayout(
                 else -> {
                     if (
                         isTitle &&
-                        (isMiddleTitle || emptyContent || isVolumeTitle
-                                || imageStyle?.uppercase() == Book.imgStyleSingle)
+                        (isMiddleTitle || emptyContent || isVolumeTitle || titleOwnPage)
                     ) {
                         //标题居中
                         val startX = (visibleWidth - desiredWidth) / 2
