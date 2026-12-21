@@ -100,12 +100,13 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
    - `setTypeText()` 新增 `titleOwnPage` 参数：竖直居中与水平居中（原 `imageStyle == SINGLE` 条件）改为只看这个参数，标题隐藏（`titleMode=2`）或分卷名分支不变
    - 结果：图多章节仍旧 标题页 → 图1 → 图2…；普通文字章节不再多出标题页
 
-13. 正文文本选择放大镜加大、上移并修复拖动手柄时选区错位（2026/12/21）——
-   - 尺寸与倍率加倍：`ReadView.showSelectionMagnifier()` 中放大镜从 200×72dp / 200% 改为 400×144dp / 400%；宽度按屏幕宽度减 8dp 兜底（400dp 可能超出窄屏），高度 144dp，放大镜可见的源区域大小和原来一致
+13. 正文文本选择放大镜加大、上移并修复拖动手柄时选区错位与卡顿（2026/12/21）——
+   - 尺寸与倍率：`ReadView` 中放大镜先由 200×72dp / 200% 加倍到 400×144dp / 400% 验证，再按用户要求把宽度减四分之一到 300dp、高度保持 144dp，倍率降到 280%（原 400% 的 70%），144dp / 280% 对应源高度约 51dp，约可显示三行正文；宽度仍按屏幕宽度减 8dp 兜底
    - 上移防遮挡：原来用系统默认纵向偏移（-42dp），72dp 高的放大镜底边只比源点高约 6dp，且改用 144dp 后默认偏移会让窗口盖到手指。现在通过 `setDefaultSourceToMagnifierOffset(0, offsetY)`（旧包名走 `setOffset` 反射）显式指定：上方显示时窗口底边距源点 48dp，下方显示（距顶部不足 高度+48dp+32dp 时翻转）时窗口顶边距源点 48dp；注意 `show(x, y)` 的窗口中心 = 源点 + offsetY，所以 offset = ±(48dp + 高度/2)
-   - 拖动手柄时选区错位根因：`ReadBookActivity.onTouch` 之前把手指位置 `event.rawX/rawY` 传给放大镜，而手柄贴图从选区边界向下/向右展开，手指实际按在手柄中部，源点比选区边界低约 12dp+；放大镜放大 2 倍后边界被顶到上边缘甚至外面
-   - 修复：拖动手柄时改用手柄尖端（选区边界）作为锚点：`cursorRight.x/y`（左上角）或 `cursorLeft.x + width / y`（右上角），换算屏幕坐标后传给 `ReadView.showSelectionMagnifierAt()`；反向拖拽时两个手柄逻辑互换，锚点选择必须在本次 `selectStartMove/selectEndMove` 之后按 `reverseStartCursor / reverseEndCursor` 判断
-   - 长按选词（未松手拖动）仍以手指位置为源点不变；仅改 `ReadView.kt` 与 `ReadBookActivity.kt`，输入框用的 `SelectionMagnifierTouchHandler` 未动
+   - 拖动手柄时选区错位根因：`ReadBookActivity.onTouch` 之前把手指位置 `event.rawX/rawY` 传给放大镜，而手柄贴图从选区边界向下/向右展开，手指实际按在手柄中部，源点比选区边界低约 12dp+；放大镜放大后边界被顶到上边缘甚至外面
+   - 锚点修复：拖动手柄时改用手柄尖端（选区边界）作为锚点：`cursorRight.x/y`（左上角）或 `cursorLeft.x + width / y`（右上角），换算屏幕坐标后传给 `ReadView.showSelectionMagnifierAt()`；反向拖拽时两个手柄逻辑互换，锚点选择必须在本次 `selectStartMove/selectEndMove` 之后按 `reverseStartCursor / reverseEndCursor` 判断
+   - 卡顿根因与修复：手柄锚点是选区边界坐标，只在跨字符/跨行时跳变（同一字内手指移动坐标不变），放大镜因此停住再整格瞬移，和长按路径「每帧跟随连续手指坐标」的观感完全不同。在 `ReadView` 里给手柄拖动加逐帧插值：记录 `magnifierTargetX/Y` 与当前显示坐标 `magnifierCurrentX/Y`，`magnifierSmoothRunnable` 用 `postOnAnimation` 以约 40ms 时间常数（`1 - exp(-dt / 40)`）逼近目标再 `Magnifier.show()`，松手/取消选择时在 `dismissSelectionMagnifier()` 里停止；长按路径仍直接用连续手指坐标显示，不走插值
+   - 长按选词（未松手拖动）仍以手指位置为源点不变；仅改 `ReadView.kt`，输入框用的 `SelectionMagnifierTouchHandler` 未动
 
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 

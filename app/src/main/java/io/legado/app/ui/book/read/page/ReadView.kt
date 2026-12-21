@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.os.Build
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -44,6 +45,7 @@ import io.legado.app.utils.throttle
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.min
 
 /**
@@ -75,17 +77,52 @@ class ReadView(context: Context, attrs: AttributeSet) :
     // 当前放大镜的纵向偏移（相对选区锚点，像素）：负值 = 在上方，正值 = 翻到下方
     private var selectionMagnifierOffset = Int.MIN_VALUE
 
-    // 放大镜尺寸与倍率：原 200×72dp / 200% 放大，整体加大一倍
+    // 放大镜尺寸与倍率：宽度在 400dp 基础上减四分之一为 300dp，高度保持 144dp；
+    // 倍率由 400% 降到 280%（当前效果的 70%），144dp 高度大约可见三行正文
     private val magnifierDensity by lazy { resources.displayMetrics.density }
     private val magnifierWidth by lazy {
         val maxWidth = resources.displayMetrics.widthPixels - (8 * magnifierDensity).toInt()
-        min((400 * magnifierDensity).toInt(), maxWidth)
+        min((300 * magnifierDensity).toInt(), maxWidth)
     }
     private val magnifierHeight by lazy { (144 * magnifierDensity).toInt() }
-    private val magnifierZoom = 4f
+    private val magnifierZoom = 2.8f
     // 放大镜边缘与选区锚点之间留出的距离，避免被手指遮挡
     private val magnifierGap by lazy { (48 * magnifierDensity).toInt() }
     private val magnifierTopMargin by lazy { (32 * magnifierDensity).toInt() }
+
+    // 拖动手柄时放大镜平滑跟随：选区锚点按字/行跳动，直接瞬移会显得一顿一顿，
+    // 这里用逐帧插值把显示位置平滑过渡到最新锚点
+    private var magnifierSmoothActive = false
+    private var magnifierSmoothPosted = false
+    private var magnifierTargetX = 0f
+    private var magnifierTargetY = 0f
+    private var magnifierCurrentX = 0f
+    private var magnifierCurrentY = 0f
+    private var magnifierLastFrameTime = 0L
+    private val magnifierSmoothRunnable = object : Runnable {
+        override fun run() {
+            magnifierSmoothPosted = false
+            if (!magnifierSmoothActive) return
+            val now = SystemClock.uptimeMillis()
+            val dt = (now - magnifierLastFrameTime).coerceIn(1L, 64L)
+            magnifierLastFrameTime = now
+            val dx = magnifierTargetX - magnifierCurrentX
+            val dy = magnifierTargetY - magnifierCurrentY
+            if (abs(dx) < 0.5f && abs(dy) < 0.5f) {
+                magnifierCurrentX = magnifierTargetX
+                magnifierCurrentY = magnifierTargetY
+                showSelectionMagnifier(magnifierCurrentX, magnifierCurrentY)
+                return
+            }
+            // 时间常数约 40ms：跟手同时保持平滑
+            val factor = 1f - exp(-dt / 40f)
+            magnifierCurrentX += dx * factor
+            magnifierCurrentY += dy * factor
+            showSelectionMagnifier(magnifierCurrentX, magnifierCurrentY)
+            postOnAnimation(this)
+            magnifierSmoothPosted = true
+        }
+    }
 
     //起始点
     var startX: Float = 0f
@@ -487,16 +524,41 @@ class ReadView(context: Context, attrs: AttributeSet) :
     /**
      * 拖动选区手柄时由外部调用：rawX/rawY 是选区锚点的屏幕坐标，这里换算成视图坐标。
      * 锚点必须是手柄尖端的选区位置，而不是手指位置，选区才会显示在放大镜中心。
+     * 手柄锚点随文字逐字/逐行跳动，这里用逐帧插值平滑到最新锚点，避免放大镜一顿一顿。
      */
     fun showSelectionMagnifierAt(rawX: Float, rawY: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val loc = IntArray(2)
         getLocationOnScreen(loc)
-        showSelectionMagnifier(rawX - loc[0], rawY - loc[1])
+        val x = rawX - loc[0]
+        val y = rawY - loc[1]
+        if (!magnifierSmoothActive) {
+            magnifierSmoothActive = true
+            magnifierCurrentX = x
+            magnifierCurrentY = y
+            magnifierLastFrameTime = SystemClock.uptimeMillis()
+            showSelectionMagnifier(x, y)
+        }
+        magnifierTargetX = x
+        magnifierTargetY = y
+        if (!magnifierSmoothPosted) {
+            postOnAnimation(magnifierSmoothRunnable)
+            magnifierSmoothPosted = true
+        }
+    }
+
+    private fun stopMagnifierSmooth() {
+        magnifierSmoothActive = false
+        if (magnifierSmoothPosted) {
+            removeCallbacks(magnifierSmoothRunnable)
+            magnifierSmoothPosted = false
+        }
     }
 
     fun hideSelectionMagnifier() = dismissSelectionMagnifier()
 
     private fun dismissSelectionMagnifier() {
+        stopMagnifierSmooth()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching { selectionMagnifier?.dismiss() }
         }
