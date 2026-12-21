@@ -87,6 +87,9 @@ class ReadView(context: Context, attrs: AttributeSet) :
     // 放大镜边缘与选区锚点之间留出的距离，避免被手指遮挡
     private val magnifierGap by lazy { (48 * magnifierDensity).toInt() }
     private val magnifierTopMargin by lazy { (32 * magnifierDensity).toInt() }
+    // 手柄图标中心比手指按点高约半个手柄（12dp），拖动手柄时把放大内容中心上移同样距离，
+    // 让放大内容在镜内整体下移、垂直居中；放大镜窗口位置仍以手指为基准不变
+    private val magnifierContentLift by lazy { (12 * magnifierDensity).toInt() }
 
     //起始点
     var startX: Float = 0f
@@ -421,7 +424,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
      * 放大镜内容中心对准选区锚点 (x, y)；窗口默认在锚点上方并留出间隙，避免被手指遮挡；
      * 贴近屏幕顶部放不下时翻到下方，同样留出间隙。
      */
-    private fun showSelectionMagnifier(x: Float, y: Float) {
+    private fun showSelectionMagnifier(x: Float, y: Float, sourceOffsetY: Float = 0f) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val height = magnifierHeight
         val gap = magnifierGap
@@ -437,7 +440,16 @@ class ReadView(context: Context, attrs: AttributeSet) :
             )
             selectionMagnifierOffset = offset
         }
-        runCatching { selectionMagnifier?.show(x, y) }
+        runCatching {
+            val magnifier = selectionMagnifier ?: return@runCatching
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // 四参数版本可分别指定放大内容中心和放大镜窗口中心：
+                // 内容中心上移 sourceOffsetY 让放大内容在镜内下移，窗口位置仍以手指为准
+                magnifier.show(x, y + sourceOffsetY, x, y + offset)
+            } else {
+                magnifier.show(x, y + sourceOffsetY)
+            }
+        }
     }
 
     /**
@@ -487,12 +499,17 @@ class ReadView(context: Context, attrs: AttributeSet) :
 
     /**
      * 拖动选区手柄时由外部调用：rawX/rawY 是手指的屏幕坐标，这里换算成视图坐标。
-     * 和长按选词一样以手指位置为中心显示放大镜，避免放大镜跟着选区在段落尾部来回移动。
+     * 放大镜窗口和长按一样跟随手指位置（避免跟着选区在段落尾部来回移动），
+     * 同时把放大内容中心上移半个手柄高度，让镜内文字垂直居中、不再偏上。
      */
     fun showSelectionMagnifierAt(rawX: Float, rawY: Float) {
         val loc = IntArray(2)
         getLocationOnScreen(loc)
-        showSelectionMagnifier(rawX - loc[0], rawY - loc[1])
+        showSelectionMagnifier(
+            rawX - loc[0],
+            rawY - loc[1],
+            -magnifierContentLift.toFloat()
+        )
     }
 
     fun hideSelectionMagnifier() = dismissSelectionMagnifier()

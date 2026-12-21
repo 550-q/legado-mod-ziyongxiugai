@@ -103,7 +103,8 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
 13. 正文文本选择放大镜尺寸调整、上移与跟随方式（2026/12/21）——
    - 尺寸与倍率：`ReadView` 中放大镜先由 200×72dp / 200% 加倍到 400×144dp / 400% 验证，再按用户要求把宽度减四分之一到 300dp、高度保持 144dp，倍率降到 280%（原 400% 的 70%），144dp / 280% 对应源高度约 51dp，约可显示三行正文；宽度仍按屏幕宽度减 8dp 兜底
    - 上移防遮挡：原来用系统默认纵向偏移（-42dp），72dp 高的放大镜底边只比源点高约 6dp，且改用 144dp 后默认偏移会让窗口盖到手指。现在通过 `setDefaultSourceToMagnifierOffset(0, offsetY)`（旧包名走 `setOffset` 反射）显式指定：上方显示时窗口底边距源点 48dp，下方显示（距顶部不足 高度+48dp+32dp 时翻转）时窗口顶边距源点 48dp；注意 `show(x, y)` 的窗口中心 = 源点 + offsetY，所以 offset = ±(48dp + 高度/2)
-   - 跟随方式最终定为「以手指位置为中心」：长按选词和松手后拖动手柄都直接传手指坐标（`ReadBookActivity.onTouch` 里 `readView.showSelectionMagnifierAt(event.rawX, event.rawY)`，`ReadView.showSelectionMagnifierAt()` 减去视图屏幕坐标后调用 `showSelectionMagnifier`）。曾尝试改用手柄尖端选区边界做锚点以让选区居中，但选区边界逐字跳变导致卡顿，且选到段落尾部时选区不再移动、放大镜停在段尾跟不上手指，观感差，已按用户要求回退为手指居中并去掉平滑插值逻辑
+   - 跟随方式最终定为「放大镜窗口以手指位置为中心」：长按选词和松手后拖动手柄都传手指坐标（`ReadBookActivity.onTouch` 里 `readView.showSelectionMagnifierAt(event.rawX, event.rawY)`，`ReadView.showSelectionMagnifierAt()` 减去视图屏幕坐标后调用 `showSelectionMagnifier`）。曾尝试改用手柄尖端选区边界做锚点以让选区居中，但选区边界逐字跳变导致卡顿，且选到段落尾部时选区不再移动、放大镜停在段尾跟不上手指，观感差，已按用户要求回退为手指跟随并去掉平滑插值逻辑
+   - 镜内内容垂直居中：手柄图标中心在手指按点上方约半个手柄高度（12dp），以手指为源点居中时镜内文字会整体偏上。拖动手柄时在 `showSelectionMagnifier()` 里加 `sourceOffsetY = -12dp`，把放大内容中心上移 12dp，使放大内容在镜内下移 12dp×倍率 并在视觉上居中；窗口位置不变——Android 10+ 用四参数 `Magnifier.show(sourceX, sourceY, windowCenterX, windowCenterY)` 分别指定内容中心和窗口中心（窗口中心仍按手指 + ±(gap+height/2) 计算），Android 9 回退到两参数 `show(x, y + sourceOffsetY)`（窗口会随之上移 12dp）。长按选词不传偏移、保持原样
    - 长按选词与拖动手柄现在共用同一套 `showSelectionMagnifier()`，仅传入的手指坐标来源不同；输入框用的 `SelectionMagnifierTouchHandler` 未动
 
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
