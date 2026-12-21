@@ -44,6 +44,7 @@ import io.legado.app.utils.throttle
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
  * 阅读视图
@@ -71,8 +72,20 @@ class ReadView(context: Context, attrs: AttributeSet) :
 
     /** 文字选择时的放大镜（Android 9+） */
     private var selectionMagnifier: android.widget.Magnifier? = null
-    // 当前放大镜的纵向偏移：0 = 在手柄上方，其他值 = 翻到手柄下方
+    // 当前放大镜的纵向偏移（相对选区锚点，像素）：负值 = 在上方，正值 = 翻到下方
     private var selectionMagnifierOffset = Int.MIN_VALUE
+
+    // 放大镜尺寸与倍率：原 200×72dp / 200% 放大，整体加大一倍
+    private val magnifierDensity by lazy { resources.displayMetrics.density }
+    private val magnifierWidth by lazy {
+        val maxWidth = resources.displayMetrics.widthPixels - (8 * magnifierDensity).toInt()
+        min((400 * magnifierDensity).toInt(), maxWidth)
+    }
+    private val magnifierHeight by lazy { (144 * magnifierDensity).toInt() }
+    private val magnifierZoom = 4f
+    // 放大镜边缘与选区锚点之间留出的距离，避免被手指遮挡
+    private val magnifierGap by lazy { (48 * magnifierDensity).toInt() }
+    private val magnifierTopMargin by lazy { (32 * magnifierDensity).toInt() }
 
     //起始点
     var startX: Float = 0f
@@ -403,21 +416,23 @@ class ReadView(context: Context, attrs: AttributeSet) :
     }
 
     /**
-     * 选择文字时显示放大镜（Android 9+，200% 放大）。
-     * 默认放在手指/手柄上方；贴近屏幕顶部放不下时翻到下方，避免被状态栏裁掉。
+     * 选择文字时显示放大镜（Android 9+，400% 放大）。
+     * 放大镜内容中心对准选区锚点 (x, y)；窗口默认在锚点上方并留出间隙，避免被手指遮挡；
+     * 贴近屏幕顶部放不下时翻到下方，同样留出间隙。
      */
     private fun showSelectionMagnifier(x: Float, y: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val density = resources.displayMetrics.density
-        val magnifierWidth = (200 * density).toInt()
-        val magnifierHeight = (72 * density).toInt()
-        val gap = (16 * density).toInt()
-        val offset = if (y < magnifierHeight + gap * 2) magnifierHeight + gap else 0
+        val height = magnifierHeight
+        val gap = magnifierGap
+        val showBelow = y < height + gap + magnifierTopMargin
+        // show(x, y) 时窗口中心 = 源点 + offsetY：
+        // 上方显示要求底边距源点 gap → offset = -(gap + height / 2)；下方显示同理取正值
+        val offset = if (showBelow) gap + height / 2 else -(gap + height / 2)
         if (offset != selectionMagnifierOffset) {
             // 上下切换时把旧的那个关掉再新建，否则旧位置会留一块残影
             runCatching { selectionMagnifier?.dismiss() }
             selectionMagnifier = createSelectionMagnifier(
-                magnifierWidth, magnifierHeight, offset
+                magnifierWidth, height, offset
             )
             selectionMagnifierOffset = offset
         }
@@ -439,7 +454,7 @@ class ReadView(context: Context, attrs: AttributeSet) :
         val zoomOk = runCatching {
             builder.javaClass
                 .getMethod("setInitialZoom", java.lang.Float.TYPE)
-                .invoke(builder, 2f)
+                .invoke(builder, magnifierZoom)
         }.isSuccess
         if (offsetY != 0) {
             val offsetOk = runCatching {
@@ -463,14 +478,15 @@ class ReadView(context: Context, attrs: AttributeSet) :
             runCatching {
                 magnifier.javaClass
                     .getMethod("setZoom", java.lang.Float.TYPE)
-                    .invoke(magnifier, 2f)
+                    .invoke(magnifier, magnifierZoom)
             }
         }
         magnifier
     }.getOrNull()
 
     /**
-     * 拖动选区手柄时由外部调用：rawX/rawY 是屏幕坐标，这里换算成视图坐标。
+     * 拖动选区手柄时由外部调用：rawX/rawY 是选区锚点的屏幕坐标，这里换算成视图坐标。
+     * 锚点必须是手柄尖端的选区位置，而不是手指位置，选区才会显示在放大镜中心。
      */
     fun showSelectionMagnifierAt(rawX: Float, rawY: Float) {
         val loc = IntArray(2)
