@@ -943,17 +943,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                         )
                     }
                 }
-                // 拖动手柄调整选区时也显示放大镜（和长按选词一致）。
-                // 锚点用手柄尖端的选区位置（而不是手指位置），选区位置才会落在放大镜中心；
-                // 反向拖拽时两个手柄逻辑互换，所以判断要放在本次移动之后。
-                val anchorCursor = when (v.id) {
-                    R.id.cursor_left -> if (!readView.curPage.getReverseStartCursor()) cursorLeft else cursorRight
-                    R.id.cursor_right -> if (readView.curPage.getReverseEndCursor()) cursorLeft else cursorRight
-                    else -> null
-                }
-                if (anchorCursor != null) {
-                    showSelectionMagnifierAtCursor(anchorCursor)
-                }
+                // 拖动手柄调整选区时也显示放大镜，和长按一样以手指位置为中心
+                readView.showSelectionMagnifierAt(event.rawX, event.rawY)
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -965,17 +956,6 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
         }
         return true
-    }
-
-    /**
-     * 拖动选区手柄时显示放大镜：中心对准手柄尖端的选区位置。
-     * 手柄贴图左上/右上角就是选区边界，直接取它在屏幕上的位置作为放大镜锚点。
-     */
-    private fun showSelectionMagnifierAtCursor(cursor: View) {
-        val loc = IntArray(2)
-        cursor.getLocationOnScreen(loc)
-        val anchorX = if (cursor.id == R.id.cursor_left) loc[0] + cursor.width else loc[0]
-        binding.readView.showSelectionMagnifierAt(anchorX.toFloat(), loc[1].toFloat())
     }
 
     /**
