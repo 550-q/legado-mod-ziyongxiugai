@@ -87,9 +87,10 @@ class ReadView(context: Context, attrs: AttributeSet) :
     // 放大镜边缘与选区锚点之间留出的距离，避免被手指遮挡
     private val magnifierGap by lazy { (48 * magnifierDensity).toInt() }
     private val magnifierTopMargin by lazy { (32 * magnifierDensity).toInt() }
-    // 手柄图标中心比手指按点高约半个手柄（12dp），拖动手柄时把放大内容中心上移同样距离，
-    // 让放大内容在镜内整体下移、垂直居中；放大镜窗口位置仍以手指为基准不变
-    private val magnifierContentLift by lazy { (12 * magnifierDensity).toInt() }
+    // 手柄图标中心比手指按点高约半个手柄（12dp），再加上放大镜内文字此前整体偏上的余量，
+    // 拖动手柄时把放大内容中心上移 22dp（约一行正文），让选区在镜内整体下移、垂直居中；
+    // 放大镜窗口位置仍以手指为基准不变
+    private val magnifierContentLift by lazy { (22 * magnifierDensity).toInt() }
 
     //起始点
     var startX: Float = 0f
