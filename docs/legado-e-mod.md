@@ -109,6 +109,12 @@ legado-E 与老基座是两个世代的代码：约 849 个 kt、0 个 Compose�
 
 文案 key 已在 `values` / `values-zh` / `values-zh-rHK` / `values-zh-rTW` 四套同步。
 
+14. 「恢复阅读位置」弹窗文字颜色自适应背景（2026/12/22 修复）——
+   - 现象：白天主题下主色调偏深（共存版新装默认主题也是这种情况）时，「恢复阅读位置」弹窗的提示、时间、摘要和章节名为白色，而弹窗背景来自主题「背景色」的浅色，文字看不清
+   - 根因：`ReadBookActivity.showJumpHistoryDialog()` / `createJumpHistoryRow()` 里自定义 TextView 使用 `primaryTextColor` / `secondaryTextColor`，它们按 `ThemeStore.primaryColor` 的明暗选色；而 `DialogExtensions.applyTint()` 给弹窗设置的 `filletBackground` 取 `ThemeStore.backgroundColor`，两者判断来源不一致
+   - 修复：进入弹窗时用 `ColorUtils.isColorLight(ThemeStore.backgroundColor(this))` 判断弹窗背景明暗，提示、时间、摘要、章节名改用 `getPrimaryTextColor(...)` / `getSecondaryTextColor(...)` 按背景明暗取色；进度号和「退出 / 取消」按钮继续用 `accentColor`，弹窗标题继续走 AlertDialog 默认主题
+   - 注意：只调整「恢复阅读位置」弹窗，不修改全局 `primaryTextColor` / `secondaryTextColor` 语义，避免影响其它界面
+
 ## 5. 硬性约定（沿用）
 1. `app/src/main/assets/updateLog.md` 只在顶部追加新条目，不覆盖
 2. 新增文案四语言包同步

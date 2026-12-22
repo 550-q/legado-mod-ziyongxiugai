@@ -57,9 +57,10 @@ import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.progressDialog
 import io.legado.app.lib.dialogs.selector
+import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.accentColor
-import io.legado.app.lib.theme.primaryTextColor
-import io.legado.app.lib.theme.secondaryTextColor
+import io.legado.app.lib.theme.getPrimaryTextColor
+import io.legado.app.lib.theme.getSecondaryTextColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.model.ReadJumpRecord
@@ -112,6 +113,7 @@ import io.legado.app.ui.replace.edit.ReplaceEditActivity
 import io.legado.app.ui.widget.PopupAction
 import io.legado.app.ui.widget.dialog.PhotoDialog
 import io.legado.app.utils.ACache
+import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.Debounce
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.LogUtils
@@ -1465,7 +1467,11 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
         autoPageStop()
         textActionMenu.dismiss()
-        val dividerColor = (secondaryTextColor and 0x00FFFFFF) or 0x1F000000
+        // 弹窗背景取自主题「背景色」，文字按背景明暗选色，避免主色调为深色时浅底白字看不清
+        val dialogBackgroundIsLight = ColorUtils.isColorLight(ThemeStore.backgroundColor(this))
+        val dialogPrimaryTextColor = getPrimaryTextColor(dialogBackgroundIsLight)
+        val dialogSecondaryTextColor = getSecondaryTextColor(dialogBackgroundIsLight)
+        val dividerColor = (dialogSecondaryTextColor and 0x00FFFFFF) or 0x1F000000
         val content = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(16.dpToPx(), 4.dpToPx(), 16.dpToPx(), 0)
@@ -1473,7 +1479,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         content.addView(android.widget.TextView(this).apply {
             text = getString(R.string.read_jump_history_hint)
             textSize = 12.5f
-            setTextColor(secondaryTextColor)
+            setTextColor(dialogSecondaryTextColor)
             setPadding(0, 0, 0, 6.dpToPx())
         })
         val listLayout = android.widget.LinearLayout(this).apply {
@@ -1489,7 +1495,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                     )
                 })
             }
-            listLayout.addView(createJumpHistoryRow(record) {
+            listLayout.addView(createJumpHistoryRow(record, dialogPrimaryTextColor, dialogSecondaryTextColor) {
                 dialog.dismiss()
                 // 从列表里跳到别的位置，也要把点之前的这一页记下来，方便再回来
                 ReadBook.saveCurrentBookProgress()
@@ -1538,7 +1544,12 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
-    private fun createJumpHistoryRow(record: ReadJumpRecord, onClick: () -> Unit): android.view.View {
+    private fun createJumpHistoryRow(
+        record: ReadJumpRecord,
+        primaryTextColor: Int,
+        secondaryTextColor: Int,
+        onClick: () -> Unit
+    ): android.view.View {
         val row = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
